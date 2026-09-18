@@ -12,6 +12,10 @@ Services*.
 - [Our Process](#our-process)
 - [Key Research Findings](#key-research-findings)
 - [Solution](#solution)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Data Flow Diagram](#data-flow-diagram)
+- [Infrastructure](#infrastructure)
 - [Prototype](#prototype)
 - [Presentation](#presentation)
 - [Design Thinking Documentation](#design-thinking-documentation)
@@ -83,6 +87,136 @@ This directly targets the strongest opportunity identified during Define:
 
 ---
 
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Backend framework | ASP.NET Core MVC (C#) |
+| Architecture | Onion Architecture (Domain → Application → Infrastructure → Web) |
+| Database | PostgreSQL, hosted on **Supabase** |
+| ORM | Entity Framework Core (`Npgsql.EntityFrameworkCore.PostgreSQL`) |
+| Auth | JWT (staff/patient roles) |
+| Email verification | **Brevo** (transactional email API) |
+| Containerisation | **Docker** / Docker Compose |
+| Prototype (design phase) | Lovable (no-code, clickable) |
+| Frontend | Razor Views (MVC) |
+
+---
+
+## Project Structure
+
+```
+CarePush.sln
+├── src/
+│   ├── CarePush.Domain/            # Entities, enums, value objects, interfaces — no dependencies
+│   │   ├── Entities/                (Patient, MedicalRecord, Consultation, Appointment, Document, StaffMember, Facility)
+│   │   ├── Enums/                   (ConsultationStatus, SyncStatus, AppointmentStatus)
+│   │   └── Interfaces/              (IRepository<T>)
+│   │
+│   ├── CarePush.Application/        # Use cases, DTOs, validation — depends on Domain only
+│   │   ├── Interfaces/              (IPatientRepository, IUnitOfWork, IQrCodeService, IEmailService, IOfflineSyncService)
+│   │   ├── DTOs/
+│   │   ├── UseCases/                 (RegisterPatient, RetrievePatientByQr, CreateConsultation, SyncOfflineChanges)
+│   │   ├── Validators/               (FluentValidation)
+│   │   └── Mappings/
+│   │
+│   ├── CarePush.Infrastructure/      # EF Core, Supabase Postgres, external services
+│   │   ├── Persistence/
+│   │   │   ├── CarePushDbContext.cs
+│   │   │   ├── Configurations/       (IEntityTypeConfiguration<T> per entity)
+│   │   │   └── Migrations/
+│   │   ├── Repositories/             (PatientRepository, MedicalRecordRepository, UnitOfWork)
+│   │   ├── Services/
+│   │   │   ├── QrCodeService.cs
+│   │   │   ├── BrevoEmailService.cs  # email verification
+│   │   │   └── OfflineSyncService.cs
+│   │   └── DependencyInjection.cs
+│   │
+│   └── CarePush.Web/                 # MVC — composition root
+│       ├── Controllers/              (PatientController, StaffController, ConsultationController, QrScanController, AuthController)
+│       ├── Views/
+│       ├── ViewModels/
+│       ├── wwwroot/
+│       └── Program.cs
+│
+├── tests/
+│   ├── CarePush.Domain.Tests/
+│   ├── CarePush.Application.Tests/
+│   └── CarePush.IntegrationTests/
+│
+├── docs/
+│   └── design-thinking-sprint.pdf
+│
+├── docker-compose.yml
+├── Dockerfile
+└── README.md
+```
+
+---
+
+## Data Flow Diagram
+
+```mermaid
+flowchart TD
+    A[Patient opens Web App] --> B[POST /Patient/Register]
+    B --> C[Application: RegisterPatientCommand]
+    C --> D[(Supabase PostgreSQL)]
+    C --> E[Brevo API: Send Verification Email]
+    E --> F[Patient Clicks Verification Link]
+    F --> D
+    D --> G[QR Code Generated & Linked to Patient ID]
+    G --> H[Patient Views/Downloads QR Code]
+
+    I[Staff Logs In - JWT Issued] --> J[Staff Scans Patient QR]
+    J --> K[Application: RetrievePatientByQrQuery]
+    K --> D
+    D --> L[Patient Record Returned to Staff View]
+    L --> M[Staff Creates Consultation]
+    M --> N{Connectivity Available?}
+    N -->|Yes| D
+    N -->|No| O[Local Offline Store]
+    O -->|Connection Restored| P[OfflineSyncService] --> D
+```
+
+---
+
+## Infrastructure
+
+- **Docker** — each service (Web app, and a local Postgres for offline dev) runs in its own container via `docker-compose.yml`; production DB is Supabase, so the Postgres container is dev/test-only
+- **Supabase** — hosted PostgreSQL database; connection string supplied via environment variable, consumed through `Npgsql`
+- **Brevo** — handles transactional email for account/email verification during patient and staff registration
+- **Environment variables** (`.env` / `appsettings.Development.json`, never committed):
+  ```
+  ConnectionStrings__DefaultConnection=Host=...supabase.co;Database=postgres;Username=...;Password=...
+  Brevo__ApiKey=...
+  Jwt__Secret=...
+  Jwt__Issuer=CarePush
+  ```
+
+### Example `docker-compose.yml` (dev)
+```yaml
+version: "3.9"
+services:
+  web:
+    build: .
+    ports:
+      - "5000:80"
+    environment:
+      - ConnectionStrings__DefaultConnection=${DEFAULT_CONNECTION}
+      - Brevo__ApiKey=${BREVO_API_KEY}
+    depends_on:
+      - db
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: carepush
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+```
+
+---
+
 ## Prototype
 
 🔗 **Live clickable prototype:** https://preview--prototype-buddy-63.lovable.app/
@@ -115,7 +249,7 @@ The complete sprint documentation (Empathise → Define → Ideate → Prototype
 including survey data, affinity mapping, empathy map, BPMN process model, SCAMPER
 analysis, testing notes, and iteration plan) is available at:
 
-📄 [`Documentation/design-thinking-sprint.pdf`](./Documentation/design-thinking-sprint.pdf)
+📄 [`docs/design-thinking-sprint.pdf`](./docs/design-thinking-sprint.pdf)
 
 ---
 
